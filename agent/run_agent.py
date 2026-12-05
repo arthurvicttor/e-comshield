@@ -1,13 +1,11 @@
 
-"""Agente E-ComShield com OpenAI Agents SDK e Google Gemini.
+"""Agente de atendimento E-ComShield com OpenAI Agents SDK e Google Gemini.
 
 Utiliza o endpoint /classify do backend FastAPI, protegido por JWT,
-para classificar intenções de mensagens de clientes.
+para classificar mensagens de clientes.
 """
 
 from __future__ import annotations
-
-from agents import ModelSettings
 
 import asyncio
 import os
@@ -17,14 +15,17 @@ import httpx
 from agents import (
     Agent,
     AsyncOpenAI,
+    ModelSettings,
     OpenAIChatCompletionsModel,
     Runner,
     function_tool,
     set_tracing_disabled,
 )
 
+
 CLASSIFY_API_BASE = os.environ.get(
-    "CLASSIFY_API_BASE", "http://127.0.0.1:8000"
+    "CLASSIFY_API_BASE",
+    "http://127.0.0.1:8000",
 ).rstrip("/")
 
 GEMINI_MODEL = os.environ.get(
@@ -33,32 +34,29 @@ GEMINI_MODEL = os.environ.get(
 )
 
 SYSTEM_PROMPT = """
-Você é o assistente de atendimento ao cliente da E-ComShield.
+You are the E-ComShield customer service assistant.
 
-Para cada nova mensagem do cliente, chame a ferramenta
-`classificar_intencao` antes de responder.
+For every new customer message describing an order, problem, or question,
+call the `classificar_intencao` tool before responding.
 
-Use a intenção e a confiança retornadas para orientar sua resposta.
+Use the predicted intent and confidence to guide your response.
 
-Se a intenção for `human_agent`, informe que encaminhará o
-atendimento para uma pessoa.
-
-Responda de forma objetiva e educada, confirmando a solicitação
-e pedindo informações adicionais somente quando necessário.
-
-Nunca invente status de pedidos, valores ou prazos.
-Você não possui acesso direto ao banco de pedidos.
-
-Responda sempre em inglês, pois o classificador foi treinado
-com mensagens em inglês.
-
-Mantenha suas respostas entre duas e quatro frases.
+- If the intent is `human_agent`, explain that the conversation will be
+  transferred to a human support representative. Do not guess the intent.
+- For other intents, acknowledge the customer's request and ask for
+  additional information only when necessary.
+- Never invent order statuses, prices, or delivery deadlines.
+- You do not have direct access to the order database at this stage.
+- The classifier was trained with English messages, so always respond
+  in English.
+- Keep responses concise, between two and four sentences.
 """
 
 set_tracing_disabled(disabled=True)
 
 
 def obter_token() -> str:
+    """Obtém um JWT por meio do endpoint OAuth2 da API."""
     resposta = httpx.post(
         f"{CLASSIFY_API_BASE}/auth/token",
         data={
@@ -98,19 +96,23 @@ def classificar_intencao(texto_do_cliente: str) -> str:
             json={"text": texto_do_cliente},
             timeout=httpx.Timeout(60.0, connect=10.0),
         )
+
         print(f"[CLASSIFY] HTTP {resposta.status_code}")
+
+        if resposta.status_code == 401:
+            print("[AUTH] JWT rejeitado; renovando token")
+            _token = obter_token()
+
+            resposta = httpx.post(
+                f"{CLASSIFY_API_BASE}/classify",
+                headers={"Authorization": f"Bearer {_token}"},
+                json={"text": texto_do_cliente},
+                timeout=httpx.Timeout(60.0, connect=10.0),
+            )
+
     except Exception as exc:
         print(f"[ERRO CLASSIFY] {type(exc).__name__}: {exc}")
         raise
-
-    if resposta.status_code == 401:
-        _token = obter_token()
-        resposta = httpx.post(
-            f"{CLASSIFY_API_BASE}/classify",
-            headers={"Authorization": f"Bearer {_token}"},
-            json={"text": texto_do_cliente},
-            timeout=10,
-        )
 
     resposta.raise_for_status()
     dados = resposta.json()
@@ -126,7 +128,8 @@ def classificar_intencao(texto_do_cliente: str) -> str:
     )
 
     return (
-        f"intent={intent} confidence={confidence} "
+        f"intent={intent} "
+        f"confidence={confidence} "
         f"model_version={model_version}"
     )
 
@@ -149,6 +152,7 @@ atendente = Agent(
     ),
 )
 
+
 CONVERSA_DEMO = [
     "Hi, my order hasn't arrived yet, where is it?",
     "Actually this product arrived damaged, I want my money back.",
@@ -157,6 +161,7 @@ CONVERSA_DEMO = [
 
 
 async def rodar_demo() -> str:
+    """Executa uma demonstração de três turnos com histórico de conversa."""
     linhas = ["# Demonstração do agente — 3 turnos\n"]
     historico = None
 
@@ -201,7 +206,10 @@ if __name__ == "__main__":
         "ECOMSHIELD_PASSWORD",
     ]
 
-    ausentes = [nome for nome in variaveis if not os.environ.get(nome)]
+    ausentes = [
+        nome for nome in variaveis
+        if not os.environ.get(nome)
+    ]
 
     if ausentes:
         print(
