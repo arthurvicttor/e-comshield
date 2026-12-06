@@ -14,9 +14,19 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.responses import HTMLResponse
 from app.api.routes.classify import router as classify_router
 
+from contextlib import asynccontextmanager
+from app.services.classifier import load_classifier
+
 from app.core.rate_limit import limiter
 
 STATIC_DIR = Path(__file__).resolve().parent / "static" / "swagger"
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Carrega e valida o classificador antes de aceitar requisições.
+    load_classifier()
+
+    yield
 
 app = FastAPI(
     title="E-ComShield API",
@@ -24,6 +34,7 @@ app = FastAPI(
     version="0.1.0",
     docs_url=None,
     redoc_url=None,
+    lifespan=lifespan,
 )
 
 # Adiciona o limitador de taxa ao estado do aplicativo

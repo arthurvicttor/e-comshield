@@ -1,175 +1,318 @@
-"""Agente de atendimento do E-ComShield (TP4), construído com o OpenAI Agents SDK.
 
-O agente recebe mensagens de um cliente e usa a ferramenta `classificar_intencao` para chamar o
-endpoint `POST /classify` da API **de produção** (`backend/app/api/routes/classify.py`, integrada
-pelo Integrante B), autenticando de verdade via `POST /auth/token`. O servidor de demonstração
-(`demo_classify_server.py`) foi usado só enquanto esse endpoint ainda não existia; ele continua no
-repositório como referência, mas o agente já aponta para a API real por padrão.
+"""Agente de atendimento E-ComShield com OpenAI Agents SDK e Google Gemini.
 
-O SDK é da OpenAI, mas o modelo usado nesta demonstração é servido pela **Groq** (gratuito, sem
-cartão, compatível com a API da OpenAI), para não depender de uma chave paga. Basta trocar
-`GROQ_API_KEY`/`GROQ_MODEL` por `OPENAI_API_KEY`/um modelo da OpenAI caso se prefira usá-la
-diretamente — o resto do código (Agent, function_tool, Runner) não muda.
-
-Pré-requisitos para rodar:
-    1. Ter o modelo treinado e commitado em `backend/app/models_ml/intent-v1.joblib` (gerado por
-       `04_classificador_intencao.ipynb`).
-    2. Subir a API real, dentro de `backend/`: `uvicorn app.main:app --port 8000` (com `.env`
-       configurado e as migrations do Alembic já aplicadas — ver `backend/README.md`).
-    3. Ter um usuário de teste no banco (ex.: `user1` / `user123`, criado por
-       `python -m app.db.seed_test` em CI, ou qualquer usuário seu).
-    4. Definir `GROQ_API_KEY` (grátis em https://console.groq.com/keys) e, se o usuário de teste
-       não for `user1`/`user123`, também `ECOMSHIELD_USERNAME`/`ECOMSHIELD_PASSWORD`.
-    5. `python run_agent.py`
-
-O resultado (os 3+ turnos de conversa) é impresso no terminal e também salvo em
-`conversa_demo.md`, usado como evidência no log do TP4.
+Utiliza o endpoint /classify do backend FastAPI, protegido por JWT,
+para classificar mensagens de clientes.
 """
 
 from __future__ import annotations
+
+from pathlib import Path
+from dotenv import load_dotenv
+
+from pydantic import BaseModel, Field, ValidationError
 
 import asyncio
 import os
 import sys
 
 import httpx
-from agents import Agent, AsyncOpenAI, OpenAIChatCompletionsModel, Runner, function_tool
+from agents import (
+    Agent,
+    AsyncOpenAI,
+    ModelSettings,
+    OpenAIChatCompletionsModel,
+    Runner,
+    function_tool,
+    SQLiteSession,
+    set_tracing_disabled,
+)
 
-# Aponta, por padrão, para a API real (backend/), não mais para o servidor de demonstração.
-CLASSIFY_API_BASE = os.environ.get("CLASSIFY_API_BASE", "http://127.0.0.1:8000")
-GROQ_MODEL = os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b")
+AGENT_DIR = Path(__file__).resolve().parent
+load_dotenv(AGENT_DIR / ".env")
 
-# Credenciais de um usuário de teste já existente no banco da API (nunca uma conta real).
-ECOMSHIELD_USERNAME = os.environ.get("ECOMSHIELD_USERNAME", "user1")
-ECOMSHIELD_PASSWORD = os.environ.get("ECOMSHIELD_PASSWORD", "user123")
+CLASSIFY_API_BASE = os.environ.get(
+    "CLASSIFY_API_BASE",
+    "http://127.0.0.1:8000",
+).rstrip("/")
 
-SYSTEM_PROMPT = """\
-Você é o assistente de atendimento ao cliente da E-ComShield, uma loja de e-commerce.
+GEMINI_MODEL = os.environ.get(
+    "GEMINI_MODEL",
+    "gemini-3.5-flash-lite",
+)
 
-Para CADA mensagem nova do cliente que descreva um pedido, problema ou dúvida, chame a ferramenta
-`classificar_intencao` passando o texto do cliente, antes de responder. Use a intenção e a
-confiança devolvidas para guiar sua resposta:
+SYSTEM_PROMPT = """
+You are the E-ComShield customer service assistant.
 
-- Se a intenção for `human_agent` (a ferramenta devolve isso quando a confiança do classificador
-  é baixa), diga que vai transferir para um atendente humano e não tente adivinhar a intenção.
-- Para as demais intenções, responda de forma objetiva e educada, confirmando o que entendeu
-  antes de pedir mais informações (por exemplo, número do pedido) quando precisar.
-- Nunca invente status de pedido, valores ou prazos — você não tem acesso ao sistema de pedidos
-  nesta etapa, só à intenção do cliente. Se precisar de um dado que não tem, diga isso e peça ao
-  cliente ou diga que vai encaminhar.
-- Responda sempre em inglês, porque o classificador de intenção foi treinado só com mensagens em
-  inglês (dataset Bitext) e não reconhece bem outros idiomas — ver limitação documentada em
-  `04_classificador_intencao.ipynb`.
-- Seja breve: 2 a 4 frases por resposta.
+For every new customer message, call the `classificar_intencao` tool
+before responding.
+
+Use the predicted intent and confidence to guide your response.
+
+- If the customer asks about an order's status or delivery,
+  use `consultar_pedido` when an order ID is available.
+- Only report order information returned by the API.
+- If the order ID is missing, ask the customer for it.
+- If access is denied, explain that the order cannot be accessed.
+- If the order is not found, communicate that clearly.
+- If the intent is `human_agent`, explain that the conversation
+  will be transferred to a human support representative.
+- Never invent order statuses, prices, or delivery deadlines.
+- The API enforces ownership and authorization of orders.
+- The classifier was trained with English messages, so always
+  respond in English.
+- Keep responses concise, between two and four sentences.
 """
 
+set_tracing_disabled(disabled=True)
 
-def _obter_token() -> str:
-    """Autentica no endpoint real da API (`POST /auth/token`, formulário OAuth2 — não JSON)."""
+
+def obter_token() -> str:
+    """Obtém um JWT por meio do endpoint OAuth2 da API."""
     resposta = httpx.post(
         f"{CLASSIFY_API_BASE}/auth/token",
-        data={"username": ECOMSHIELD_USERNAME, "password": ECOMSHIELD_PASSWORD},
+        data={
+            "username": os.environ["ECOMSHIELD_USERNAME"],
+            "password": os.environ["ECOMSHIELD_PASSWORD"],
+        },
+        timeout=15,
     )
     resposta.raise_for_status()
     return resposta.json()["access_token"]
 
 
-_TOKEN = None
+_token: str | None = None
+
+class ConsultaPedidoInput(BaseModel):
+    order_id: int = Field(
+        gt=0,
+        description="Identificador positivo do pedido do cliente.",
+    )
+@function_tool
+def classificar_intencao(texto_do_cliente: str) -> str:
+    """Classifica a intenção de uma mensagem usando a API E-ComShield.
+
+    Args:
+        texto_do_cliente: Mensagem original enviada pelo cliente.
+    """
+    global _token
+
+    try:
+        entrada = ConsultaPedidoInput(order_id=order_id)
+        order_id = entrada.order_id
+    except ValidationError:
+        return "O identificador do pedido deve ser um número inteiro positivo."
+
+    if _token is None:
+        try:
+            _token = obter_token()
+            print("[AUTH] JWT obtido com sucesso")
+        except Exception as exc:
+            print(f"[ERRO AUTH] {type(exc).__name__}: {exc}")
+            raise
+
+    try:
+        resposta = httpx.post(
+            f"{CLASSIFY_API_BASE}/classify",
+            headers={"Authorization": f"Bearer {_token}"},
+            json={"text": texto_do_cliente},
+            timeout=httpx.Timeout(60.0, connect=10.0),
+        )
+
+        print(f"[CLASSIFY] HTTP {resposta.status_code}")
+
+        if resposta.status_code == 401:
+            print("[AUTH] JWT rejeitado; renovando token")
+            _token = obter_token()
+
+            resposta = httpx.post(
+                f"{CLASSIFY_API_BASE}/classify",
+                headers={"Authorization": f"Bearer {_token}"},
+                json={"text": texto_do_cliente},
+                timeout=httpx.Timeout(60.0, connect=10.0),
+            )
+
+    except Exception as exc:
+        print(f"[ERRO CLASSIFY] {type(exc).__name__}: {exc}")
+        raise
+
+    resposta.raise_for_status()
+    dados = resposta.json()
+
+    intent = dados["intent"]
+    confidence = float(dados["confidence"])
+    model_version = dados.get("model_version", "nao_informada")
+
+    print(
+        f"[CLASSIFY] HTTP {resposta.status_code} | "
+        f"intent={intent} | confidence={confidence:.4f} | "
+        f"model={model_version}"
+    )
+
+    return (
+        f"intent={intent} "
+        f"confidence={confidence} "
+        f"model_version={model_version}"
+    )
 
 
 @function_tool
-def classificar_intencao(texto_do_cliente: str) -> str:
-    """Classifica a intenção de uma mensagem de atendimento ao cliente, chamando o endpoint
-    POST /classify da API do E-ComShield.
+def consultar_pedido(order_id: int) -> str:
+    """Consulta o status de um pedido pertencente ao cliente autenticado.
 
     Args:
-        texto_do_cliente: a mensagem do cliente, no idioma original, sem alterações.
-
-    Returns:
-        Uma string com a intenção prevista, a confiança do modelo e a versão do modelo, por
-        exemplo: "intent=track_order confidence=0.91 model_version=svm_linear".
+        order_id: Identificador numérico do pedido.
     """
-    global _TOKEN
-    if _TOKEN is None:
-        _TOKEN = _obter_token()
+    global _token
 
-    resposta = httpx.post(
-        f"{CLASSIFY_API_BASE}/classify",
-        headers={"Authorization": f"Bearer {_TOKEN}"},
-        json={"text": texto_do_cliente},
-        timeout=10,
-    )
-    if resposta.status_code == 401:
-        # token expirado/ inválido: busca um novo e tenta de novo, uma única vez
-        _TOKEN = _obter_token()
-        resposta = httpx.post(
-            f"{CLASSIFY_API_BASE}/classify",
-            headers={"Authorization": f"Bearer {_TOKEN}"},
-            json={"text": texto_do_cliente},
-            timeout=10,
+    if _token is None:
+        _token = obter_token()
+        print("[AUTH] JWT obtido com sucesso")
+
+    try:
+        resposta = httpx.get(
+            f"{CLASSIFY_API_BASE}/orders/{order_id}",
+            headers={"Authorization": f"Bearer {_token}"},
+            timeout=15,
         )
+
+        if resposta.status_code == 401:
+            print("[AUTH] JWT rejeitado; renovando token")
+            _token = obter_token()
+
+            resposta = httpx.get(
+                f"{CLASSIFY_API_BASE}/orders/{order_id}",
+                headers={"Authorization": f"Bearer {_token}"},
+                timeout=15,
+            )
+
+    except httpx.RequestError as exc:
+        print(f"[ERRO ORDER] {type(exc).__name__}: {exc}")
+        raise
+
+    if resposta.status_code == 403:
+        return "Access denied: this order belongs to another customer."
+
+    if resposta.status_code == 404:
+        return "Order not found."
+
     resposta.raise_for_status()
-    dados = resposta.json()
+
+    pedido = resposta.json()
+
+    print(
+        f"[ORDER] HTTP {resposta.status_code} | "
+        f"id={pedido['id']} | "
+        f"status={pedido['status']}"
+    )
+
     return (
-        f"intent={dados['intent']} confidence={dados['confidence']} "
-        f"model_version={dados['model_version']}"
+        f"order_id={pedido['id']} "
+        f"product_name={pedido['product_name']} "
+        f"status={pedido['status']}"
     )
 
 
-_groq_client = AsyncOpenAI(
-    base_url="https://api.groq.com/openai/v1",
-    api_key=os.environ.get("GROQ_API_KEY", ""),
+
+gemini_client = AsyncOpenAI(
+    api_key=os.environ.get("GEMINI_API_KEY") or "NOT_CONFIGURED",
+    base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
 )
 
 atendente = Agent(
     name="Atendente E-ComShield",
     instructions=SYSTEM_PROMPT,
-    tools=[classificar_intencao],
-    model=OpenAIChatCompletionsModel(model=GROQ_MODEL, openai_client=_groq_client),
+    tools=[classificar_intencao, consultar_pedido],
+    model=OpenAIChatCompletionsModel(
+        model=GEMINI_MODEL,
+        openai_client=gemini_client,
+    ),
+    model_settings=ModelSettings(
+        tool_choice="auto",
+    ),
 )
 
 
-# Conversa de demonstração com 3 turnos do cliente, em inglês (o classificador foi treinado só
-# com o dataset Bitext, em inglês — ver limitação no notebook 04). Cobre: uma intenção clara
-# (rastreio), uma segunda intenção clara mas diferente (reembolso por produto danificado) e uma
-# mensagem curta/vaga de confirmação, para checar o comportamento de baixa confiança.
-CONVERSA_DEMO = [
-    "Hi, my order hasn't arrived yet, where is it?",
-    "Actually this product arrived damaged, I want my money back.",
-    "yes that's right",
-]
+DB_DIR = AGENT_DIR / "data"
+DB_DIR.mkdir(parents=True, exist_ok=True)
 
+DB_PATH = DB_DIR / "ecomshield_sessions.sqlite3"
 
-async def rodar_demo() -> str:
-    linhas: list[str] = ["# Demonstração do agente — 3 turnos\n"]
-    historico = None
-    for turno, mensagem_cliente in enumerate(CONVERSA_DEMO, start=1):
-        entrada = mensagem_cliente if historico is None else historico.to_input_list() + [
-            {"role": "user", "content": mensagem_cliente}
-        ]
-        resultado = await Runner.run(atendente, entrada)
-        historico = resultado
+async def rodar_atendimento() -> None:
+    """Executa atendimento interativo com memória persistente."""
 
-        linhas.append(f"## Turno {turno}\n")
-        linhas.append(f"**Cliente:** {mensagem_cliente}\n")
-        linhas.append(f"**Agente:** {resultado.final_output}\n")
+    session_id = os.environ.get(
+        "ECOMSHIELD_SESSION_ID",
+        "arthur-demo",
+    )
 
-    texto = "\n".join(linhas)
-    print(texto)
-    return texto
+    session = SQLiteSession(
+        session_id=session_id,
+        db_path=str(DB_PATH),
+    )
+
+    print("\n=== E-COMSHIELD | ATENDIMENTO ===")
+    print(f"[SESSION] ID: {session_id}")
+    print(f"[SESSION] Banco: {DB_PATH}")
+    print("Digite 'sair' para encerrar.\n")
+
+    try:
+        while True:
+            mensagem = input("Cliente: ").strip()
+
+            if mensagem.lower() in {"sair", "exit", "quit"}:
+                print("\nAtendimento encerrado.")
+                break
+
+            if not mensagem:
+                continue
+
+            try:
+                resultado = await Runner.run(
+                    atendente,
+                    mensagem,
+                    session=session,
+                )
+
+                print(f"\nAgente: {resultado.final_output}\n")
+
+                with open(
+                    AGENT_DIR / "conversa_demo.md",
+                    "a",
+                    encoding="utf-8",
+                ) as arquivo:
+                    arquivo.write(
+                        f"**Cliente:** {mensagem}\n\n"
+                        f"**Agente:** {resultado.final_output}\n\n"
+                        "---\n\n"
+                    )
+
+            except Exception as exc:
+                print(
+                    f"\n[ERRO AGENTE] {type(exc).__name__}: {exc}\n"
+                )
+
+    finally:
+        session.close()
 
 
 if __name__ == "__main__":
-    if not os.environ.get("GROQ_API_KEY"):
+    variaveis = [
+        "GEMINI_API_KEY",
+        "ECOMSHIELD_USERNAME",
+        "ECOMSHIELD_PASSWORD",
+    ]
+
+    ausentes = [
+        nome for nome in variaveis
+        if not os.environ.get(nome)
+    ]
+
+    if ausentes:
         print(
-            "Defina a variável de ambiente GROQ_API_KEY antes de rodar "
-            "(ex.: no PowerShell: $env:GROQ_API_KEY = 'gsk_...'). Chave grátis em "
-            "https://console.groq.com/keys.",
+            f"Variáveis não configuradas: {', '.join(ausentes)}",
             file=sys.stderr,
         )
         sys.exit(1)
 
-    transcricao = asyncio.run(rodar_demo())
-    with open("conversa_demo.md", "w", encoding="utf-8") as f:
-        f.write(transcricao)
-    print("\nTranscrição salva em agent/conversa_demo.md")
+    asyncio.run(rodar_atendimento())

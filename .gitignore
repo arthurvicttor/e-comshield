@@ -5,3 +5,8 @@ agent/data/*.csv
 agent/data/processed/*.csv
 *.pyc
 .env
+
+# Banco local de sessões do agente
+agent/data/*.sqlite3
+agent/data/*.sqlite
+agent/data/*.db
