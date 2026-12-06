@@ -7,6 +7,11 @@ para classificar mensagens de clientes.
 
 from __future__ import annotations
 
+from pathlib import Path
+from dotenv import load_dotenv
+
+from pydantic import BaseModel, Field, ValidationError
+
 import asyncio
 import os
 import sys
@@ -19,9 +24,12 @@ from agents import (
     OpenAIChatCompletionsModel,
     Runner,
     function_tool,
+    SQLiteSession,
     set_tracing_disabled,
 )
 
+AGENT_DIR = Path(__file__).resolve().parent
+load_dotenv(AGENT_DIR / ".env")
 
 CLASSIFY_API_BASE = os.environ.get(
     "CLASSIFY_API_BASE",
@@ -36,19 +44,23 @@ GEMINI_MODEL = os.environ.get(
 SYSTEM_PROMPT = """
 You are the E-ComShield customer service assistant.
 
-For every new customer message describing an order, problem, or question,
-call the `classificar_intencao` tool before responding.
+For every new customer message, call the `classificar_intencao` tool
+before responding.
 
 Use the predicted intent and confidence to guide your response.
 
-- If the intent is `human_agent`, explain that the conversation will be
-  transferred to a human support representative. Do not guess the intent.
-- For other intents, acknowledge the customer's request and ask for
-  additional information only when necessary.
+- If the customer asks about an order's status or delivery,
+  use `consultar_pedido` when an order ID is available.
+- Only report order information returned by the API.
+- If the order ID is missing, ask the customer for it.
+- If access is denied, explain that the order cannot be accessed.
+- If the order is not found, communicate that clearly.
+- If the intent is `human_agent`, explain that the conversation
+  will be transferred to a human support representative.
 - Never invent order statuses, prices, or delivery deadlines.
-- You do not have direct access to the order database at this stage.
-- The classifier was trained with English messages, so always respond
-  in English.
+- The API enforces ownership and authorization of orders.
+- The classifier was trained with English messages, so always
+  respond in English.
 - Keep responses concise, between two and four sentences.
 """
 
@@ -71,7 +83,11 @@ def obter_token() -> str:
 
 _token: str | None = None
 
-
+class ConsultaPedidoInput(BaseModel):
+    order_id: int = Field(
+        gt=0,
+        description="Identificador positivo do pedido do cliente.",
+    )
 @function_tool
 def classificar_intencao(texto_do_cliente: str) -> str:
     """Classifica a intenção de uma mensagem usando a API E-ComShield.
@@ -80,6 +96,12 @@ def classificar_intencao(texto_do_cliente: str) -> str:
         texto_do_cliente: Mensagem original enviada pelo cliente.
     """
     global _token
+
+    try:
+        entrada = ConsultaPedidoInput(order_id=order_id)
+        order_id = entrada.order_id
+    except ValidationError:
+        return "O identificador do pedido deve ser um número inteiro positivo."
 
     if _token is None:
         try:
@@ -134,6 +156,64 @@ def classificar_intencao(texto_do_cliente: str) -> str:
     )
 
 
+@function_tool
+def consultar_pedido(order_id: int) -> str:
+    """Consulta o status de um pedido pertencente ao cliente autenticado.
+
+    Args:
+        order_id: Identificador numérico do pedido.
+    """
+    global _token
+
+    if _token is None:
+        _token = obter_token()
+        print("[AUTH] JWT obtido com sucesso")
+
+    try:
+        resposta = httpx.get(
+            f"{CLASSIFY_API_BASE}/orders/{order_id}",
+            headers={"Authorization": f"Bearer {_token}"},
+            timeout=15,
+        )
+
+        if resposta.status_code == 401:
+            print("[AUTH] JWT rejeitado; renovando token")
+            _token = obter_token()
+
+            resposta = httpx.get(
+                f"{CLASSIFY_API_BASE}/orders/{order_id}",
+                headers={"Authorization": f"Bearer {_token}"},
+                timeout=15,
+            )
+
+    except httpx.RequestError as exc:
+        print(f"[ERRO ORDER] {type(exc).__name__}: {exc}")
+        raise
+
+    if resposta.status_code == 403:
+        return "Access denied: this order belongs to another customer."
+
+    if resposta.status_code == 404:
+        return "Order not found."
+
+    resposta.raise_for_status()
+
+    pedido = resposta.json()
+
+    print(
+        f"[ORDER] HTTP {resposta.status_code} | "
+        f"id={pedido['id']} | "
+        f"status={pedido['status']}"
+    )
+
+    return (
+        f"order_id={pedido['id']} "
+        f"product_name={pedido['product_name']} "
+        f"status={pedido['status']}"
+    )
+
+
+
 gemini_client = AsyncOpenAI(
     api_key=os.environ.get("GEMINI_API_KEY") or "NOT_CONFIGURED",
     base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
@@ -142,61 +222,78 @@ gemini_client = AsyncOpenAI(
 atendente = Agent(
     name="Atendente E-ComShield",
     instructions=SYSTEM_PROMPT,
-    tools=[classificar_intencao],
+    tools=[classificar_intencao, consultar_pedido],
     model=OpenAIChatCompletionsModel(
         model=GEMINI_MODEL,
         openai_client=gemini_client,
     ),
     model_settings=ModelSettings(
-        tool_choice="required",
+        tool_choice="auto",
     ),
 )
 
 
-CONVERSA_DEMO = [
-    "Hi, my order hasn't arrived yet, where is it?",
-    "Actually this product arrived damaged, I want my money back.",
-    "yes that's right",
-]
+DB_DIR = AGENT_DIR / "data"
+DB_DIR.mkdir(parents=True, exist_ok=True)
 
+DB_PATH = DB_DIR / "ecomshield_sessions.sqlite3"
 
-async def rodar_demo() -> str:
-    """Executa uma demonstração de três turnos com histórico de conversa."""
-    linhas = ["# Demonstração do agente — 3 turnos\n"]
-    historico = None
+async def rodar_atendimento() -> None:
+    """Executa atendimento interativo com memória persistente."""
 
-    for turno, mensagem in enumerate(CONVERSA_DEMO, start=1):
-        entrada = (
-            mensagem
-            if historico is None
-            else historico.to_input_list()
-            + [{"role": "user", "content": mensagem}]
-        )
+    session_id = os.environ.get(
+        "ECOMSHIELD_SESSION_ID",
+        "arthur-demo",
+    )
 
-        resultado = await Runner.run(atendente, entrada)
-        historico = resultado
+    session = SQLiteSession(
+        session_id=session_id,
+        db_path=str(DB_PATH),
+    )
 
-        print(f"\n[DEBUG] Turno {turno}")
-        print("Tool choice:", atendente.model_settings.tool_choice)
+    print("\n=== E-COMSHIELD | ATENDIMENTO ===")
+    print(f"[SESSION] ID: {session_id}")
+    print(f"[SESSION] Banco: {DB_PATH}")
+    print("Digite 'sair' para encerrar.\n")
 
-        for item in resultado.new_items:
-            print("Item:", item.type)
+    try:
+        while True:
+            mensagem = input("Cliente: ").strip()
 
-            if item.type == "tool_call_item":
-                print("Ferramenta solicitada pelo modelo")
+            if mensagem.lower() in {"sair", "exit", "quit"}:
+                print("\nAtendimento encerrado.")
+                break
 
-            elif item.type == "tool_call_output_item":
-                print("Resultado da ferramenta:", str(item.output)[:200])
+            if not mensagem:
+                continue
 
-        linhas.extend([
-            f"## Turno {turno}\n",
-            f"**Cliente:** {mensagem}\n",
-            f"**Agente:** {resultado.final_output}\n",
-        ])
+            try:
+                resultado = await Runner.run(
+                    atendente,
+                    mensagem,
+                    session=session,
+                )
 
-    texto = "\n".join(linhas)
-    print(texto)
-    return texto
+                print(f"\nAgente: {resultado.final_output}\n")
+
+                with open(
+                    AGENT_DIR / "conversa_demo.md",
+                    "a",
+                    encoding="utf-8",
+                ) as arquivo:
+                    arquivo.write(
+                        f"**Cliente:** {mensagem}\n\n"
+                        f"**Agente:** {resultado.final_output}\n\n"
+                        "---\n\n"
+                    )
+
+            except Exception as exc:
+                print(
+                    f"\n[ERRO AGENTE] {type(exc).__name__}: {exc}\n"
+                )
+
+    finally:
+        session.close()
 
 
 if __name__ == "__main__":
@@ -218,9 +315,4 @@ if __name__ == "__main__":
         )
         sys.exit(1)
 
-    transcricao = asyncio.run(rodar_demo())
-
-    with open("conversa_demo.md", "w", encoding="utf-8") as arquivo:
-        arquivo.write(transcricao)
-
-    print("\nTranscrição salva em conversa_demo.md")
+    asyncio.run(rodar_atendimento())
