@@ -1,3 +1,4 @@
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlmodel import Session, select
 
@@ -14,19 +15,17 @@ router = APIRouter(
 )
 
 
-
 @router.get(
     "/{order_id}",
     response_model=OrderResponse,
     summary="Consultar pedido por ID",
     description=(
         "Consulta um pedido pelo identificador. "
-        "O usuário precisa estar autenticado e "
-        "ser proprietário do recurso, evitando BOLA/IDOR."
+        "O usuário precisa estar autenticado e ser "
+        "proprietário do recurso, evitando BOLA/IDOR."
     ),
     responses={
         401: {"description": "Usuário não autenticado"},
-        403: {"description": "Pedido pertence a outro usuário"},
         404: {"description": "Pedido não encontrado"},
         422: {"description": "Identificador inválido"},
     },
@@ -49,7 +48,8 @@ async def get_order(
         )
 
     order_statement = select(Order).where(
-        Order.id == order_id
+        Order.id == order_id,
+        Order.user_id == user.id,
     )
 
     order = db.exec(order_statement).first()
@@ -58,12 +58,6 @@ async def get_order(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Order not found",
-        )
-
-    if order.user_id != user.id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="You do not have permission to access this order",
         )
 
     return order
