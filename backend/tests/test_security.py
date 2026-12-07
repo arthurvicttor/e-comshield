@@ -39,7 +39,7 @@ def test_usuario_nao_pode_acessar_pedido_de_outro_usuario():
         },
     )
 
-    assert response.status_code == 403
+    assert response.status_code == 404
 
 
 # Validação de campos extras
