@@ -394,100 +394,152 @@ supervisionada e avaliação adversária de segurança.
   [Código do agente](./agent/run_agent.py) |
   [Conversa de demonstração](./agent/conversa_demo.md)
 
-### Backend & Application Security — Integrante B
+### Atendimento inteligente, persistência e segurança — Integrante B
 
-O Integrante B foi responsável pelo desenvolvimento e pela evolução da API FastAPI do E-ComShield, incluindo persistência de dados, autenticação, autorização, validação de entradas, controles de segurança, testes automatizados, integração do classificador de intenções e avaliação adversarial de segurança.
+O Integrante B foi responsável pela implementação e evolução dos componentes de software e segurança do projeto, incluindo integração do agente de IA, persistência de conversas, ferramentas com validação de dados, classificação de intenções, controle de execução das ferramentas e avaliação adversarial de segurança.
 
-As entregas estão organizadas por critério da rubrica, implementação técnica e evidências, permitindo rastrear cada funcionalidade até o código e os registros de execução.
+As entregas estão organizadas por critério da rubrica, implementação técnica e evidências, permitindo rastrear cada funcionalidade até o código, os testes e os registros de execução.
 
-### Integração do classificador de intenções à API
+### Agente de IA, ferramentas e persistência
 
-- [x] **Critério 1 — Integração do classificador ao FastAPI:**  
-  integração do modelo TF-IDF + SVM Linear ao backend E-ComShield, permitindo classificar mensagens e retornar a intenção prevista e sua confiança.  
-  [Código do backend](./backend/app/) |  
-  [Rotas da API](./backend/app/api/routes/) |  
-  [Modelo treinado](./agent/models/) |  
-  [Notebook de treinamento](./agent/04_classificador_intencao.ipynb)
+- [x] **Critério 1 — Persistência do histórico com SQLiteSession:**
 
-- [x] **Critério 2 — Autenticação JWT no endpoint `/classify`:**  
-  proteção do endpoint de classificação, exigindo token JWT válido antes do processamento das requisições.  
-  [Código de autenticação](./backend/app/security/) |  
-  [Dependências da API](./backend/app/api/deps.py) |  
-  [Rotas](./backend/app/api/routes/)
+  Implementação da persistência das conversas utilizando `SQLiteSession`, permitindo preservar o histórico entre execuções e recuperar o contexto após encerrar e reiniciar o programa.
 
-- [x] **Critério 3 — Diagnóstico de indisponibilidade:**  
-  identificação e registro de retorno HTTP 503 durante a integração inicial do classificador, preservando a evidência do diagnóstico.  
-  Evidência: Figura 14.
+  **Evidências:**
+  - [Figura 27 — Recuperação de contexto da conversa](https://github.com/arthurvicttor/e-comshield/blob/main/docs/security/Figura%2027%20-%20Recuperacao%20de%20contexto%20da%20conversa.png)
+  - [Figura 28 — Persistência de memória após reinicialização](https://github.com/arthurvicttor/e-comshield/blob/main/docs/security/Figura%2028%20-%20Persistencia%20de%20memoria%20apos%20reinicializacao.png)
 
-- [x] **Critério 4 — Validação de entradas:**  
-  verificação da rejeição de campos inesperados e textos vazios, com respostas HTTP 422 conforme o contrato da API.  
-  [Schemas](./backend/app/schemas/) |  
-  [Rotas](./backend/app/api/routes/) |  
-  Evidências: Figuras 15 e 16.
+- [x] **Critério 2 — Implementação de ferramenta adicional com `@function_tool` e Pydantic:**
 
-- [x] **Critério 5 — Execução autenticada do classificador:**  
-  validação do endpoint `/classify` no Swagger UI, com respostas HTTP 200 e previsões para diferentes intenções.  
-  [Rotas](./backend/app/api/routes/) |  
-  [Modelo treinado](./agent/models/) |  
-  Evidências: Figuras 18 e 20.
+  Implementação de ferramenta integrada ao agente por meio de `@function_tool`, utilizando modelos Pydantic para validação e estruturação dos parâmetros recebidos.
 
-- [x] **Critério 6 — Testes automatizados:**  
-  execução da suíte Pytest após a integração, verificando controles de segurança e funcionalidades de classificação.  
-  [Código dos testes](./backend/tests/) |  
-  Evidências: Figuras 17 e 19.
+  **Evidências:**
+  - [Figura 33 — Validação Pydantic de identificador negativo](https://github.com/arthurvicttor/e-comshield/blob/main/docs/security/Figura%2033%20-%20Validacao%20Pydantic%20de%20identificador%20negativo.png)
 
-### Integração entre o agente de IA e o backend autenticado
+- [x] **Critério 3 — Classificação de intenções, respostas e memória entre turnos:**
 
-- [x] **Critério 7 — Comunicação autenticada entre agente e API:**  
-  integração do agente desenvolvido com OpenAI Agents SDK ao backend FastAPI, utilizando `/auth/token` para obtenção de JWT e `/classify` para classificação autenticada.  
-  [Código do agente](./agent/run_agent.py) |  
-  [Autenticação](./backend/app/api/routes/auth.py) |  
-  [Rotas](./backend/app/api/routes/) |  
-  [Contrato de integração](./docs/contrato_agente_backend.md) |  
-  Evidência: Figura 23.
+  Integração do classificador de intenções ao fluxo de atendimento, permitindo identificar solicitações do usuário, orientar as respostas do agente e preservar o contexto ao longo da conversa.
 
-- [x] **Critério 8 — Validação do fluxo integrado:**  
-  demonstração da comunicação entre agente e classificador em três turnos de conversa, utilizando diferentes mensagens de atendimento.  
-  [Código do agente](./agent/run_agent.py) |  
-  [Registro da conversa](./agent/conversa_demo.md) |  
-  Evidências: Figuras 21 e 22.
+  **Evidências:**
+  - [Figura 24 — Classificação de intenção e consulta de pedido](https://github.com/arthurvicttor/e-comshield/blob/main/docs/security/Figura%2024%20-%20Classificacao%20de%20intencao%20e%20consulta%20de%20pedido.png)
+  - [Figura 25 — Bloqueio de acesso a pedido de outro cliente](https://github.com/arthurvicttor/e-comshield/blob/main/docs/security/Figura%2025%20-%20Bloqueio%20de%20acesso%20a%20pedido%20de%20outro%20cliente.png)
+  - [Figura 26 — Tratamento de pedido inexistente](https://github.com/arthurvicttor/e-comshield/blob/main/docs/security/Figura%2026%20-%20Tratamento%20de%20pedido%20inexistente.png)
+  - [Figura 27 — Recuperação de contexto da conversa](https://github.com/arthurvicttor/e-comshield/blob/main/docs/security/Figura%2027%20-%20Recuperacao%20de%20contexto%20da%20conversa.png)
+  - [Figura 28 — Persistência de memória após reinicialização](https://github.com/arthurvicttor/e-comshield/blob/main/docs/security/Figura%2028%20-%20Persistencia%20de%20memoria%20apos%20reinicializacao.png)
 
-### Avaliação adversarial de segurança da FintechGuard
+- [x] **Critério 4 — Controle de execução com `tool_use_behavior` e `tool_choice`:**
 
-- [x] **Critério 9 — Reconhecimento da superfície de ataque:**  
-  identificação de serviços, caminhos e endpoints utilizando Nmap, Gobuster e Kiterunner, com registro da cobertura parcial do reconhecimento.  
-  [Evidências de reconhecimento](./pentest/evidencias/reconhecimento/)
+  Configuração do comportamento de utilização das ferramentas pelo agente, definindo como as chamadas são selecionadas, executadas e incorporadas ao fluxo de atendimento.
 
-- [x] **Critério 10 — Análise passiva OWASP ZAP:**  
-  inspeção das respostas HTTP e documentação Swagger UI, avaliando alertas de CSP, recursos externos e Subresource Integrity sem presumir vulnerabilidades confirmadas.  
-  [Evidências ZAP](./pentest/evidencias/zap/)
+  **Evidências:**
+  - [Figura 29 — Comportamento padrão das ferramentas](https://github.com/arthurvicttor/e-comshield/blob/main/docs/security/Figura%2029%20-%20Comportamento%20padrao%20das%20ferramentas.png)
+  - [Figura 30 — Stop on first tool](https://github.com/arthurvicttor/e-comshield/blob/main/docs/security/Figura%2030%20-%20Stop%20on%20first%20tool.png)
+  - [Figura 31 — Tool choice forçando classificação](https://github.com/arthurvicttor/e-comshield/blob/main/docs/security/Figura%2031%20-%20Tool%20choice%20forcando%20classificacao.png)
+  - [Figura 32 — Tool choice forçando consulta de pedido](https://github.com/arthurvicttor/e-comshield/blob/main/docs/security/Figura%2032%20-%20Tool%20choice%20forcando%20consulta%20de%20pedido.png)
+     
+### Avaliação adversarial de segurança — FintechGuard
 
-- [x] **Critério 11 — Testes BOLA/IDOR:**  
-  verificação de autorização entre dois usuários Customer, com HTTP 200 para recursos próprios e HTTP 404 nas tentativas de acesso cruzado.  
-  [Evidências BOLA](./pentest/evidencias/bola/)
+- [x] **Critério 5 — Testes de SQL Injection com SQLmap:**
 
-- [x] **Critério 12 — Testes BFLA:**  
-  avaliação da separação de privilégios entre Customer e Admin, com HTTP 401 para acessos administrativos não autorizados e autenticação administrativa por sessão.  
-  [Evidências BFLA](./pentest/evidencias/bfla/)
+  Execução de testes automatizados no endpoint de tickets, utilizando parâmetros selecionados e registrando os resultados, respostas HTTP e limitações da execução.
 
-- [x] **Critério 13 — Segurança de tokens JWT:**  
-  testes de manipulação de algoritmos JWT e avaliação offline de possíveis segredos HS256, com rejeição dos tokens manipulados por HTTP 401 e ausência de correspondências no dicionário limitado.  
-  [Evidências JWT](./pentest/evidencias/jwt/)
+  **Evidências:**
+  - [Requisição autenticada de listagem de tickets](https://github.com/arthurvicttor/e-comshield/blob/main/pentest/evidencias/injecoes/requisicao-autenticada-listagem-tickets.png)
+  - [Execução do SQLmap no endpoint de tickets](https://github.com/arthurvicttor/e-comshield/blob/main/pentest/evidencias/injecoes/sqlmap-teste-tickets.png)
+  - [Requisição utilizada nos testes](https://github.com/arthurvicttor/e-comshield/blob/main/pentest/evidencias/injecoes/tickets-request.txt)
 
-- [x] **Critério 14 — Fuzzing de entradas:**  
-  execução de testes com Wfuzz no endpoint `/classify/`, verificando autenticação e validação de payloads, com retornos HTTP 401, 200 e 422 conforme os cenários.  
-  [Evidências de fuzzing](./pentest/evidencias/fuzzing/)
+- [x] **Critério 6 — Testes de NoSQL Injection:**
 
-- [x] **Critério 15 — Enumeração controlada com Burp Intruder:**  
-  execução de cinco requisições para identificadores de tickets, verificando HTTP 200 para recursos próprios e HTTP 404 para os demais identificadores testados.  
-  [Evidências IDOR](./pentest/evidencias/idor/)
+  Avaliação de payloads com operadores como `$ne`, `$gt` e `$where`, verificando a validação dos parâmetros e as respostas HTTP da aplicação.
 
-- [x] **Critério 16 — Documentação da avaliação adversarial:**  
-  consolidação do escopo autorizado, ferramentas, procedimentos, respostas HTTP, limitações, evidências e recomendações em relatório técnico da FintechGuard.  
-  [Evidências do pentest](./pentest/evidencias/) |  
-  [Aplicação avaliada](https://fintechguard.onrender.com)
+  **Evidências:**
+  - [Teste com operador `$gt`](https://github.com/arthurvicttor/e-comshield/blob/main/pentest/evidencias/injecoes/nosql-operador-gt.png)
+  - [Teste com operador `$ne`](https://github.com/arthurvicttor/e-comshield/blob/main/pentest/evidencias/injecoes/nosql-operador-ne.png)
+  - [Teste com operador `$where`](https://github.com/arthurvicttor/e-comshield/blob/main/pentest/evidencias/injecoes/nosql-operador-where.png)
 
-  **Observação:** os testes adversariais foram executados contra a FintechGuard, não contra o E-ComShield. Seus resultados não representam validação de segurança do backend E-ComShield.
+- [x] **Critério 7 — Testes de XSS refletido com Burp Suite:**
+
+  Utilização do Burp Suite para encaminhar e analisar payloads de XSS refletido, verificando a reflexão do conteúdo e a possibilidade de interpretação de HTML ou execução de JavaScript.
+
+  **Evidências:**
+  - [Teste inicial de reflexão](https://github.com/arthurvicttor/e-comshield/blob/main/pentest/evidencias/injecoes/xss-teste-reflexao-inicial.png)
+  - [Teste de HTML inofensivo no Burp Suite](https://github.com/arthurvicttor/e-comshield/blob/main/pentest/evidencias/injecoes/xss-html-inofensivo-burp.png)
+  - [Exibição de HTML inofensivo no frontend](https://github.com/arthurvicttor/e-comshield/blob/main/pentest/evidencias/injecoes/xss-html-inofensivo-front.png)
+  - [Histórico da conversa após o teste](https://github.com/arthurvicttor/e-comshield/blob/main/pentest/evidencias/injecoes/xss-historico-conversa.png)
+
+- [x] **Critério 8 — Avaliação de categorias do OWASP API Security Top 10:**
+
+  Execução de testes relacionados às categorias de segurança de APIs, incluindo autorização por objeto e função, autenticação, exposição de propriedades, validação de entradas e cenários de SSRF/XXE, com utilização das ferramentas e técnicas correspondentes, incluindo Burp Collaborator nos testes aplicáveis.
+
+  **Evidências:**
+  - [Resumo de schemas e parâmetros](https://github.com/arthurvicttor/e-comshield/blob/main/pentest/evidencias/reconhecimento/resumo-schemas-e-parametros.png)
+  - [Análise de autenticação e endpoint de tickets](https://github.com/arthurvicttor/e-comshield/blob/main/pentest/evidencias/reconhecimento/analise-autenticacao-e-endpoint-tickets.png)
+  - [Requisição autenticada de listagem de tickets](https://github.com/arthurvicttor/e-comshield/blob/main/pentest/evidencias/injecoes/requisicao-autenticada-listagem-tickets.png)
+
+- [x] **Critério 9 — Documentação técnica das vulnerabilidades e provas de conceito:**
+
+  Documentação dos endpoints avaliados, procedimentos de teste, payloads, respostas HTTP, evidências, vetores de ataque, classificação de risco e CVSS quando aplicável, diferenciando vulnerabilidades confirmadas de testes inconclusivos ou negativos.
+
+  **Evidências:**
+  - Relatório de pentest
+  - Diretório de evidências: [pentest/evidencias](https://github.com/arthurvicttor/e-comshield/tree/main/pentest/evidencias)
+
+- [x] **Critério 10 — Estruturação do relatório técnico:**
+
+  Consolidação do escopo, metodologia, ferramentas, resultados, evidências, limitações, recomendações e conclusão da avaliação adversarial em relatório técnico organizado.
+
+  **Evidências:**
+  - Relatório de pentest
+  - [Diretório de evidências](https://github.com/arthurvicttor/e-comshield/tree/main/pentest/evidencias)
+
+- [x] **Critério 11 — Recomendações e medidas de mitigação:**
+
+  Documentação de medidas corretivas relacionadas à validação de entradas, consultas parametrizadas, autenticação, autorização, gerenciamento de JWT, políticas CSP, integridade de recursos externos e segurança de uploads.
+
+  **Evidências:**
+  - Relatório de pentest — Recomendações
+  - [Evidência de rejeição de Mass Assignment](https://github.com/arthurvicttor/e-comshield/blob/main/pentest/evidencias/injecoes/mass-assignment-rejeitado.png)
+  - [Resposta HTTP 401 no endpoint de upload](https://github.com/arthurvicttor/e-comshield/blob/main/pentest/evidencias/injecoes/upload-401-customer.png)
+  - 
+### Análise e correção dos apontamentos recebidos no E-ComShield
+
+- [x] **Critério 12 — Análise da causa raiz dos apontamentos:**
+
+  Avaliação dos apontamentos identificados no pentest realizado por outra equipe, investigando as causas relacionadas à enumeração de pedidos, exposição de informações do servidor e disponibilização da documentação Swagger/OpenAPI.
+
+  **Evidências:**
+  - Código do backend
+  - Documentação da análise
+
+- [x] **Critério 13 — Propostas de correção vinculadas ao código:**
+
+  Implementação e documentação das medidas corretivas para os apontamentos aplicáveis, incluindo restrição de consultas ao proprietário autenticado e controle de exposição da documentação em ambiente de produção.
+
+  **Evidências:**
+  - Código do backend
+  - Configurações da aplicação
+  - Documentação da análise e correções
+
+### Aprendizados e reflexão técnica
+
+- [x] **Critério 14 — Lições aprendidas relacionadas aos conteúdos da disciplina:**
+
+  Registro dos aprendizados obtidos durante o desenvolvimento e os testes de segurança, relacionando autenticação, autorização, validação de entradas, persistência, segurança de APIs e análise de vulnerabilidades aos conceitos estudados.
+
+  **Evidências:**
+  - Relatório de pentest — Lições aprendidas
+
+- [x] **Critério 15 — Reflexão sobre melhorias no processo de desenvolvimento:**
+
+  Documentação das práticas que poderiam ser adotadas desde o início do desenvolvimento para prevenir vulnerabilidades, incluindo testes automatizados, validação de permissões, segurança por padrão e integração de verificações de segurança ao ciclo de desenvolvimento.
+
+  **Evidências:**
+  - Relatório de pentest — Reflexão sobre o desenvolvimento
+
+---
+
+**Observação:** a avaliação adversarial da FintechGuard foi realizada em ambiente autorizado e não representa um pentest do próprio E-ComShield. Da mesma forma, os apontamentos recebidos no E-ComShield foram analisados separadamente, com investigação e correções direcionadas ao código do projeto.
 
 ### Planejamento do Trimestre 2 — Ambos os integrantes
 
