@@ -501,7 +501,7 @@ As entregas estão organizadas por critério da rubrica, implementação técnic
   - Relatório de pentest — Recomendações
   - [Evidência de rejeição de Mass Assignment](https://github.com/arthurvicttor/e-comshield/blob/main/pentest/evidencias/injecoes/mass-assignment-rejeitado.png)
   - [Resposta HTTP 401 no endpoint de upload](https://github.com/arthurvicttor/e-comshield/blob/main/pentest/evidencias/injecoes/upload-401-customer.png)
-  - 
+    
 ### Análise e correção dos apontamentos recebidos no E-ComShield
 
 - [x] **Critério 12 — Análise da causa raiz dos apontamentos:**
