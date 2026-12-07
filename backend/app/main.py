@@ -19,6 +19,11 @@ from app.services.classifier import load_classifier
 
 from app.core.rate_limit import limiter
 
+import os
+
+ENVIRONMENT = os.getenv("ENVIRONMENT", "development").lower()
+DOCS_ENABLED = ENVIRONMENT != "production"
+
 STATIC_DIR = Path(__file__).resolve().parent / "static" / "swagger"
 
 @asynccontextmanager
@@ -34,6 +39,7 @@ app = FastAPI(
     version="0.1.0",
     docs_url=None,
     redoc_url=None,
+    openapi_url="/openapi.json" if DOCS_ENABLED else None,
     lifespan=lifespan,
 )
 
@@ -88,6 +94,11 @@ app.mount(
 
 @app.get("/docs", include_in_schema=False)
 async def custom_swagger_ui():
+    if not DOCS_ENABLED:
+        return Response(
+            status_code=404,
+            content="Not Found",
+        )
     html = """
     <!DOCTYPE html>
     <html lang="pt-BR">
@@ -111,6 +122,11 @@ async def custom_swagger_ui():
 
 @app.get("/docs/oauth2-redirect", include_in_schema=False)
 async def swagger_oauth_redirect():
+    if not DOCS_ENABLED:
+        return Response(
+            status_code=404,
+            content="Not Found",
+        )
     return get_swagger_ui_oauth2_redirect_html()
 
     
