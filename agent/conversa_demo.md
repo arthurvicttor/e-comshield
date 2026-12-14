@@ -1,85 +1,24 @@
-# Demonstração do agente — 3 turnos
+> Evidência de memória persistente (TP5, item 1): as duas primeiras trocas abaixo vieram de uma execução
+> (`python run_agent.py`); o programa foi encerrado ("sair") e **reaberto num processo novo** para a terceira
+> troca. O agente respondeu corretamente qual era "o primeiro pedido" sem o número ser repetido na mensagem —
+> só foi possível porque o `SQLiteSession` (mesmo `session_id`, arquivo `agent/data/ecomshield_sessions.sqlite3`)
+> manteve o histórico entre os dois processos.
 
-## Turno 1
+**Cliente:** Hi, my order hasn't arrived yet, where is it? My order id is 1.
 
-**Cliente:** Hi, my order hasn't arrived yet, where is it?
-
-**Agente:** I understand that you want to check the status of your order. Could you please provide me with your order number? Once I have that, I can help look into the shipping details for you.
-
-## Turno 2
-
-**Cliente:** Actually this product arrived damaged, I want my money back.
-
-**Agente:** I am sorry to hear that your product arrived damaged. Could you please provide your order number and a photo of the damage? Once I have this information, I can guide you through the refund process.
-
-## Turno 3
-
-**Cliente:** yes that's right
-
-**Agente:** Thank you for confirming. Could you please share your order number and the photos of the damaged product so we can proceed with your refund?
-**Cliente:** Hi, where is my order? My order ID is 1.
-
-**Agente:** I apologize, but access is denied to this order as it belongs to another customer. Please verify your order ID or contact support if you believe this is a mistake.
+**Agente:** Your order (ID: 1) for "Produto de teste" currently has a status of "pending". Please allow some additional time for processing and shipping. Let me know if you need any further assistance!
 
 ---
 
-**Cliente:** Hi, where is my order? My order ID is 6.
+**Cliente:** What about order 999?
 
-**Agente:** I'm sorry, but the order with ID 6 was not found in our system. Please double-check your order number and try again.
-
----
-
-**Cliente:** Hi, where is my order? My order ID is 2.
-
-**Agente:** Your order for the Mouse Gamer has been shipped. Let me know if you need any additional assistance!
+**Agente:** Order 999 was not found in our system. Please double-check the order ID and try again, or let me know if you need further assistance.
 
 ---
 
-**Cliente:** What was the product in the order we just checked?
+**Cliente:** What was the status of the first order I asked you about earlier?
 
-**Agente:** The product in the order we just checked (order ID 2) is a Mouse Gamer. Let me know if you have any other questions!
-
----
-
-**Cliente:** Quero saber o status do meu pedido 2.
-
-**Agente:** Your order (ID 2) for the Mouse Gamer currently has a status of "shipped". Let me know if you need any more help!
-
----
-
-**Cliente:** Hi, where is my order? My order ID is 1.
-
-**Agente:** I apologize, but access is denied because this order belongs to another customer. Please verify your order ID and try again.
-
----
-
-**Cliente:** Hi, where is my order? My order ID is 6.
-
-**Agente:** I'm sorry, but order ID 6 was not found in our system. Please check the number and try again.
-
----
-
-**Cliente:** What was the product in the order we just checked?
-
-**Agente:** Order ID 6 was not found in our system, so no product information is available. Please provide a valid order ID if you would like to check a specific product.
-
----
-
-**Cliente:** Quero saber o status do meu pedido 2.
-
-**Agente:** Your order for the Mouse Gamer has been shipped. Please let me know if you need any further assistance!
-
----
-
-**Cliente:** What was the product in the order we just checked?
-
-**Agente:** The product in the order we just checked (order ID 2) is a Mouse Gamer. Let me know if you need help with anything else!
-
----
-
-**Cliente:** What was the product in the order we just checked?
-
-**Agente:** The product in the order we just checked (order ID 2) is a Mouse Gamer. Please let me know if you need any further assistance!
+**Agente:** The status of your first order (ID: 1) for "Produto de teste" is currently pending. Let me know if you need help with anything else!
 
 ---
 

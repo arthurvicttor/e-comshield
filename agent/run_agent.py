@@ -83,11 +83,14 @@ def obter_token() -> str:
 
 _token: str | None = None
 
+
 class ConsultaPedidoInput(BaseModel):
     order_id: int = Field(
         gt=0,
         description="Identificador positivo do pedido do cliente.",
     )
+
+
 @function_tool
 def classificar_intencao(texto_do_cliente: str) -> str:
     """Classifica a intenção de uma mensagem usando a API E-ComShield.
@@ -96,12 +99,6 @@ def classificar_intencao(texto_do_cliente: str) -> str:
         texto_do_cliente: Mensagem original enviada pelo cliente.
     """
     global _token
-
-    try:
-        entrada = ConsultaPedidoInput(order_id=order_id)
-        order_id = entrada.order_id
-    except ValidationError:
-        return "O identificador do pedido deve ser um número inteiro positivo."
 
     if _token is None:
         try:
@@ -164,6 +161,13 @@ def consultar_pedido(order_id: int) -> str:
         order_id: Identificador numérico do pedido.
     """
     global _token
+
+    try:
+        entrada = ConsultaPedidoInput(order_id=order_id)
+    except ValidationError:
+        return "O identificador do pedido deve ser um número inteiro positivo."
+
+    order_id = entrada.order_id
 
     if _token is None:
         _token = obter_token()
