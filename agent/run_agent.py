@@ -97,12 +97,6 @@ def classificar_intencao(texto_do_cliente: str) -> str:
     """
     global _token
 
-    try:
-        entrada = ConsultaPedidoInput(order_id=order_id)
-        order_id = entrada.order_id
-    except ValidationError:
-        return "O identificador do pedido deve ser um número inteiro positivo."
-
     if _token is None:
         try:
             _token = obter_token()
@@ -164,6 +158,12 @@ def consultar_pedido(order_id: int) -> str:
         order_id: Identificador numérico do pedido.
     """
     global _token
+
+    try:
+        entrada = ConsultaPedidoInput(order_id=order_id)
+        order_id = entrada.order_id
+    except ValidationError:
+        return "The order ID must be a positive integer."
 
     if _token is None:
         _token = obter_token()
