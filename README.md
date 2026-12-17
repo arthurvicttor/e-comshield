@@ -205,6 +205,27 @@ Para executar os testes localmente, a partir da pasta `backend/`:
 pytest tests/ -v
 ```
 
+### Testes automatizados do agente
+
+Além dos testes automatizados do backend, o projeto possui uma suíte específica para validar as ferramentas utilizadas pelo agente, localizada em `agent/tests/`.
+
+Foram implementados quatro testes automatizados:
+
+- `test_classificar_intencao_retorna_predicao`: verifica o retorno da classificação de intenção.
+- `test_consultar_pedido_retorna_dados`: verifica a consulta bem-sucedida de um pedido.
+- `test_consultar_pedido_retorna_nao_encontrado`: verifica o tratamento de pedidos inexistentes.
+- `test_consultar_pedido_retorna_acesso_negado`: verifica o bloqueio de acesso a pedidos não autorizados.
+
+As chamadas externas são isoladas por meio de mocks, permitindo validar o comportamento das ferramentas sem depender de uma API em execução.
+
+**Execução dos testes (a partir da raiz do projeto):**
+
+```powershell
+.\backend\.venv\Scripts\python.exe -m pytest agent/tests/ -v
+```
+
+![Figura 34 - Testes automatizados do agente](./docs/security/Figura%2034%20-%20Testes%20automatizados%20do%20agente.png)
+
 O projeto também utiliza um workflow do GitHub Actions para executar os testes em ambiente automatizado, com PostgreSQL, preparação do banco de dados e instalação das dependências necessárias.
 
 **Evidências da execução dos testes:**
@@ -470,7 +491,7 @@ As entregas estão organizadas por critério da rubrica, implementação técnic
 
 - [x] **Critério 8 — Avaliação de categorias do OWASP API Security Top 10:**
 
-  Execução de testes relacionados às categorias de segurança de APIs, incluindo autorização por objeto e função, autenticação, exposição de propriedades, validação de entradas e cenários de SSRF/XXE, com utilização das ferramentas e técnicas correspondentes, incluindo Burp Collaborator nos testes aplicáveis.
+  Execução de testes relacionados às categorias de segurança de APIs, incluindo autorização por objeto e função, autenticação, exposição de propriedades, validação de entradas e cenários de SSRF/XXE, utilizando as ferramentas e técnicas disponíveis no ambiente de avaliação. Algumas validações complementares, especialmente aquelas dependentes de interações externas (*out-of-band*), permaneceram limitadas pelas condições e recursos disponíveis, conforme detalhado na Nota Técnica Complementar.
 
   **Evidências:**
   - [Resumo de schemas e parâmetros](https://github.com/arthurvicttor/e-comshield/blob/main/pentest/evidencias/reconhecimento/resumo-schemas-e-parametros.png)
@@ -561,6 +582,7 @@ As entregas estão organizadas por critério da rubrica, implementação técnic
 - [Diagrama de fluxo de dados](./docs/dfd.md)
 - [Análise OWASP ZAP — TP2 e TP3](./docs/security/analise-zap.md)
 - [Auditoria final de segurança — TP3](./docs/security/auditoria-final.md)
+- [Nota Técnica Complementar - Avaliação de Segurança](./nota-tecnica-complementar.pdf)
 
 ## Uso de IA
 
